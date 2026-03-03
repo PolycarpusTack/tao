@@ -2367,12 +2367,17 @@ unsafe extern "system" fn thread_event_target_callback<T: 'static>(
           // inside of the `event_handler` callback.
           let _ = RedrawWindow(Some(window), None, None, RDW_INTERNALPAINT);
         } else {
-          // This WM_PAINT handler will never be re-entrant because `flush_paint_messages`
-          // doesn't call WM_PAINT for the thread event target (i.e. this window).
-          assert!(flush_paint_messages(
+          // `flush_paint_messages` returns false when called re-entrantly (e.g. when a
+          // device-change event arrives during a paint cycle on Windows). The original
+          // assert! caused the process to panic in that case. We return early instead,
+          // letting the OS re-post WM_PAINT so the flush happens on the next iteration.
+          // See: https://github.com/tauri-apps/tao/issues/1140
+          if !flush_paint_messages(
             None,
             &subclass_input.event_loop_runner
-          ));
+          ) {
+            return LRESULT(0);
+          }
           subclass_input.event_loop_runner.redraw_events_cleared();
           process_control_flow(&subclass_input.event_loop_runner);
         }
